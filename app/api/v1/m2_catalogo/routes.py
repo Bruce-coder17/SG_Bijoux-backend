@@ -10,10 +10,16 @@ from app.schemas.m2_catalogo.category import (
     CategoryResponse,
     CategoryUpdate,
 )
+from app.schemas.m2_catalogo.product import ProductCreate, ProductResponse
 from app.services.m2_catalogo.category_service import (
     CategoryDuplicateError,
     CategoryNotFoundError,
     CategoryService,
+)
+from app.services.m2_catalogo.product_service import (
+    ProductDuplicateError,
+    ProductInvalidReferenceError,
+    ProductService,
 )
 
 router = APIRouter(tags=["Módulo 2 - Productos y Categorías"])
@@ -159,10 +165,31 @@ def get_product_detail(id: int) -> dict[str, str]:
 
 
 # ==========================================================================================================================#
-@router.post("/api/v1/productos", status_code=status.HTTP_201_CREATED, summary="E-016 Registrar producto")
-def create_product() -> dict[str, str]:
+@router.post(
+    "/api/v1/productos",
+    response_model=ProductResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="E-016 Registrar producto",
+)
+def create_product(
+    data: ProductCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(_require_category_manager),
+):
     """SYS-FR-005 | Administrador | Registrar accesorio de mostacilla con código único y precio > 0."""
-    return {"endpoint": "E-016", "status": "pendiente_implementacion"}
+    _ = current_user
+    try:
+        return ProductService.create_product(db=db, data=data)
+    except ProductDuplicateError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except ProductInvalidReferenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
 
 
 # ==========================================================================================================================#
