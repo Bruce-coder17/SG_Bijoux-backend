@@ -3,5 +3,12 @@ from app.schemas.m2_catalogo.category import (
     CategoryResponse,
     CategoryUpdate,
 )
+from app.schemas.m2_catalogo.product import ProductCreate, ProductResponse
 
-__all__ = ["CategoryCreate", "CategoryUpdate", "CategoryResponse"]
+__all__ = [
+    "CategoryCreate",
+    "CategoryResponse",
+    "CategoryUpdate",
+    "ProductCreate",
+    "ProductResponse",
+]
