@@ -113,6 +113,29 @@ def update_category(
 
 
 # ==========================================================================================================================#
+@router.patch(
+    "/api/v1/categorias/{id}/desactivar",
+    response_model=CategoryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Desactivar categoria",
+)
+def deactivate_category(
+    id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(_require_category_manager),
+):
+    """SYS-FR-011 | Administrador | Desactivar logicamente una categoria."""
+    _ = current_user
+    try:
+        return CategoryService.deactivate_category(db=db, category_id=id)
+    except CategoryNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+# ==========================================================================================================================#
 @router.get("/api/v1/productos", status_code=status.HTTP_200_OK, summary="E-014 Consultar catálogo de productos")
 def list_products(
     q: str | None = None,

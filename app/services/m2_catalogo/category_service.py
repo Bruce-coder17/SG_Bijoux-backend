@@ -85,3 +85,19 @@ class CategoryService:
             skip=skip,
             limit=limit,
         )
+
+    @staticmethod
+    def deactivate_category(db: Session, category_id: int) -> Category:
+        category = CategoryRepository.get_by_id(db, category_id)
+        if category is None:
+            raise CategoryNotFoundError("La categoria solicitada no existe.")
+
+        if category.is_active is False:
+            return category
+
+        category.is_active = False
+        try:
+            return CategoryRepository.save(db, category)
+        except SQLAlchemyError:
+            db.rollback()
+            raise
