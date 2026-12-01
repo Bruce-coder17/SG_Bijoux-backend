@@ -13,7 +13,16 @@ def list_categories() -> dict[str, str]:
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-
+from app.schemas.m2_catalogo.category import (
+    CategoryCreate,
+    CategoryResponse,
+    CategoryUpdate,
+)
+from app.services.m2_catalogo.category_service import (
+    CategoryDuplicateError,
+    CategoryNotFoundError,
+    CategoryService,
+)
 from app.api.dependencies import get_current_user
 from app.infrastructure.database.session import get_db
 from app.schemas.m2_catalogo.category import CategoryCreate, CategoryResponse
@@ -63,10 +72,32 @@ def create_category(
             detail=str(exc),
         ) from exc
 #==========================================================================================================================#
-@router.patch("/api/v1/categorias/{id}", status_code=status.HTTP_200_OK, summary="E-013 Editar o desactivar categoría")
-def update_category(id: int) -> dict[str, str]:
-    """SYS-FR-009; SYS-FR-011 | Administrador | Editar o desactivar lógicamente una categoría."""
-    return {"endpoint": "E-013", "id": str(id), "status": "pendiente_implementacion"}
+@router.patch(
+    "/api/v1/categorias/{id}",
+    response_model=CategoryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="E-013 Editar categoria",
+)
+def update_category(
+    id: int,
+    data: CategoryUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(_require_category_manager),
+):
+    """SYS-FR-009 | Administrador | Actualizar nombre o descripcion de una categoria."""
+    _ = current_user
+    try:
+        return CategoryService.update_category(db=db, category_id=id, data=data)
+    except CategoryNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except CategoryDuplicateError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 #==========================================================================================================================#
 
 @router.get("/api/v1/productos", status_code=status.HTTP_200_OK, summary="E-014 Consultar catálogo de productos")

@@ -3,11 +3,15 @@ from sqlalchemy.orm import Session
 
 from app.models.m2_catalogo.category import Category
 from app.repositories.m2_catalogo.category_repository import CategoryRepository
-from app.schemas.m2_catalogo.category import CategoryCreate
+from app.schemas.m2_catalogo.category import CategoryCreate, CategoryUpdate
 
 
 class CategoryServiceError(Exception):
     """Error base de reglas de negocio en categorias."""
+
+
+class CategoryNotFoundError(CategoryServiceError):
+    """Error cuando la categoria solicitada no existe."""
 
 
 class CategoryDuplicateError(CategoryServiceError):
@@ -31,6 +35,36 @@ class CategoryService:
             db.rollback()
             raise CategoryDuplicateError(
                 "No fue posible registrar la categoria por nombre duplicado."
+            ) from exc
+        except SQLAlchemyError:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def update_category(
+        db: Session, category_id: int, data: CategoryUpdate
+    ) -> Category:
+        category = CategoryRepository.get_by_id(db, category_id)
+        if category is None:
+            raise CategoryNotFoundError("La categoria solicitada no existe.")
+
+        changes = data.model_dump(exclude_unset=True)
+        if "name" in changes and changes["name"] is not None:
+            existing = CategoryRepository.get_by_name(db, changes["name"])
+            if existing is not None and existing.id != category.id:
+                raise CategoryDuplicateError(
+                    "Ya existe otra categoria con ese nombre."
+                )
+
+        for field, value in changes.items():
+            setattr(category, field, value)
+
+        try:
+            return CategoryRepository.save(db, category)
+        except IntegrityError as exc:
+            db.rollback()
+            raise CategoryDuplicateError(
+                "No fue posible actualizar la categoria por conflicto de datos."
             ) from exc
         except SQLAlchemyError:
             db.rollback()
