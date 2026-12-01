@@ -69,3 +69,19 @@ class CategoryService:
         except SQLAlchemyError:
             db.rollback()
             raise
+
+    @staticmethod
+    def list_categories(
+        db: Session,
+        search: str | None = None,
+        is_active: bool | None = None,
+        skip: int = 0,
+        limit: int = 50,
+    ) -> list[Category]:
+        return CategoryRepository.list_categories(
+            db=db,
+            search=search,
+            is_active=is_active,
+            skip=skip,
+            limit=limit,
+        )

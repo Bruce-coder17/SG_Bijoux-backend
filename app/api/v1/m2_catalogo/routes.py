@@ -1,18 +1,10 @@
 """Endpoints del Módulo 2: Productos y Categorías (E-011 a E-019)."""
 
-from fastapi import APIRouter, status
-
-router = APIRouter(tags=["Módulo 2 - Productos y Categorías"])
-
-#==========================================================================================================================#
-@router.get("/api/v1/categorias", status_code=status.HTTP_200_OK, summary="E-011 Listar categorías")
-def list_categories() -> dict[str, str]:
-    """SYS-FR-010 | Público / Cliente; Vendedor; Administrador | Consultar listado de categorías."""
-    return {"endpoint": "E-011", "status": "pendiente_implementacion"}
-#==========================================================================================================================#
-
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
+
+from app.api.dependencies import get_current_user
+from app.infrastructure.database.session import get_db
 from app.schemas.m2_catalogo.category import (
     CategoryCreate,
     CategoryResponse,
@@ -23,15 +15,8 @@ from app.services.m2_catalogo.category_service import (
     CategoryNotFoundError,
     CategoryService,
 )
-from app.api.dependencies import get_current_user
-from app.infrastructure.database.session import get_db
-from app.schemas.m2_catalogo.category import CategoryCreate, CategoryResponse
-from app.services.m2_catalogo.category_service import (
-    CategoryDuplicateError,
-    CategoryService,
-)
 
-router = APIRouter(tags=["Modulo 2 - Productos y Categorias"])
+router = APIRouter(tags=["Módulo 2 - Productos y Categorías"])
 
 ALLOWED_CATEGORY_ROLES = {"SUPER_ADMIN", "ADMIN"}
 
@@ -51,6 +36,31 @@ def _require_category_manager(current_user=Depends(get_current_user)):
     return current_user
 
 
+# ==========================================================================================================================#
+@router.get(
+    "/api/v1/categorias",
+    response_model=list[CategoryResponse],
+    status_code=status.HTTP_200_OK,
+    summary="E-011 Listar categorias",
+)
+def list_categories(
+    search: str | None = Query(default=None),
+    is_active: bool | None = Query(default=True),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """SYS-FR-010 | Publico / Cliente; Vendedor; Administrador | Consultar listado de categorias."""
+    return CategoryService.list_categories(
+        db=db,
+        search=search,
+        is_active=is_active,
+        skip=skip,
+        limit=limit,
+    )
+
+
+# ==========================================================================================================================#
 @router.post(
     "/api/v1/categorias",
     response_model=CategoryResponse,
@@ -71,7 +81,9 @@ def create_category(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
-#==========================================================================================================================#
+
+
+# ==========================================================================================================================#
 @router.patch(
     "/api/v1/categorias/{id}",
     response_model=CategoryResponse,
@@ -98,8 +110,9 @@ def update_category(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
-#==========================================================================================================================#
 
+
+# ==========================================================================================================================#
 @router.get("/api/v1/productos", status_code=status.HTTP_200_OK, summary="E-014 Consultar catálogo de productos")
 def list_products(
     q: str | None = None,
@@ -113,34 +126,41 @@ def list_products(
         "filters": {"q": q, "categoria": categoria, "precioMax": precioMax, "disponible": disponible},
         "status": "pendiente_implementacion",
     }
-#==========================================================================================================================#
 
+
+# ==========================================================================================================================#
 @router.get("/api/v1/productos/{id}", status_code=status.HTTP_200_OK, summary="E-015 Detalle de producto")
 def get_product_detail(id: int) -> dict[str, str]:
     """SYS-FR-012 | Público / Cliente; Vendedor; Administrador | Consultar detalle de un producto."""
     return {"endpoint": "E-015", "id": str(id), "status": "pendiente_implementacion"}
-#==========================================================================================================================#
 
+
+# ==========================================================================================================================#
 @router.post("/api/v1/productos", status_code=status.HTTP_201_CREATED, summary="E-016 Registrar producto")
 def create_product() -> dict[str, str]:
     """SYS-FR-005 | Administrador | Registrar accesorio de mostacilla con código único y precio > 0."""
     return {"endpoint": "E-016", "status": "pendiente_implementacion"}
-#==========================================================================================================================#
 
+
+# ==========================================================================================================================#
 @router.patch("/api/v1/productos/{id}", status_code=status.HTTP_200_OK, summary="E-017 Actualizar o suspender producto")
 def update_product(id: int) -> dict[str, str]:
     """SYS-FR-006; SYS-FR-007 | Administrador | Actualizar datos o suspender lógicamente un producto."""
     return {"endpoint": "E-017", "id": str(id), "status": "pendiente_implementacion"}
-#==========================================================================================================================#
 
+
+# ==========================================================================================================================#
 @router.get("/api/v1/filtros", status_code=status.HTTP_200_OK, summary="E-018 Consultar filtros del catálogo")
 def list_catalog_filters() -> dict[str, str]:
     """SYS-FR-036 | Público / Cliente; Administrador | Consultar criterios y opciones de filtrado."""
     return {"endpoint": "E-018", "status": "pendiente_implementacion"}
-#==========================================================================================================================#
 
+
+# ==========================================================================================================================#
 @router.post("/api/v1/filtros", status_code=status.HTTP_201_CREATED, summary="E-019 Administrar filtros del catálogo")
 def manage_catalog_filters() -> dict[str, str]:
     """SYS-FR-036 | Administrador | Administrar configuración de filtros del catálogo."""
     return {"endpoint": "E-019", "status": "pendiente_implementacion"}
-#==========================================================================================================================#
+
+
+# ==========================================================================================================================#
