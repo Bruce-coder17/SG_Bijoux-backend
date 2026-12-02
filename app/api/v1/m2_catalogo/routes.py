@@ -5,6 +5,10 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.infrastructure.database.session import get_db
+from app.schemas.m2_catalogo.catalog_filter import (
+    CatalogFilterCreate,
+    CatalogFilterResponse,
+)
 from app.schemas.m2_catalogo.category import (
     CategoryCreate,
     CategoryResponse,
@@ -14,6 +18,10 @@ from app.schemas.m2_catalogo.product import (
     ProductCreate,
     ProductResponse,
     ProductUpdate,
+)
+from app.services.m2_catalogo.catalog_filter_service import (
+    CatalogFilterService,
+    CatalogFilterServiceError,
 )
 from app.services.m2_catalogo.category_service import (
     CategoryDuplicateError,
@@ -279,17 +287,41 @@ def update_product(
 
 
 # ==========================================================================================================================#
-@router.get("/api/v1/filtros", status_code=status.HTTP_200_OK, summary="E-018 Consultar filtros del catálogo")
-def list_catalog_filters() -> dict[str, str]:
+@router.get(
+    "/api/v1/filtros",
+    response_model=list[CatalogFilterResponse],
+    status_code=status.HTTP_200_OK,
+    summary="E-018 Consultar filtros del catálogo",
+)
+def list_catalog_filters(
+    only_active: bool = Query(default=True),
+    db: Session = Depends(get_db),
+):
     """SYS-FR-036 | Público / Cliente; Administrador | Consultar criterios y opciones de filtrado."""
-    return {"endpoint": "E-018", "status": "pendiente_implementacion"}
+    return CatalogFilterService.list_filters(db=db, only_active=only_active)
 
 
 # ==========================================================================================================================#
-@router.post("/api/v1/filtros", status_code=status.HTTP_201_CREATED, summary="E-019 Administrar filtros del catálogo")
-def manage_catalog_filters() -> dict[str, str]:
+@router.post(
+    "/api/v1/filtros",
+    response_model=CatalogFilterResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="E-019 Administrar filtros del catálogo",
+)
+def manage_catalog_filters(
+    data: CatalogFilterCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(_require_category_manager),
+):
     """SYS-FR-036 | Administrador | Administrar configuración de filtros del catálogo."""
-    return {"endpoint": "E-019", "status": "pendiente_implementacion"}
+    _ = current_user
+    try:
+        return CatalogFilterService.upsert_filter(db=db, data=data)
+    except CatalogFilterServiceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
 
 # ==========================================================================================================================#

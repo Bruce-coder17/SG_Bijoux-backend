@@ -1,3 +1,7 @@
+from app.schemas.m2_catalogo.catalog_filter import (
+    CatalogFilterCreate,
+    CatalogFilterResponse,
+)
 from app.schemas.m2_catalogo.category import (
     CategoryCreate,
     CategoryResponse,
@@ -10,6 +14,8 @@ from app.schemas.m2_catalogo.product import (
 )
 
 __all__ = [
+    "CatalogFilterCreate",
+    "CatalogFilterResponse",
     "CategoryCreate",
     "CategoryResponse",
     "CategoryUpdate",
