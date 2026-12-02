@@ -2,17 +2,26 @@
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_session_and_user
 from app.core.exceptions import ConflictError
 from app.infrastructure.database.session import get_db
 from app.models.m1_auth_users.user_session import UserSession
-from app.schemas.m1_auth_users import LoginRequest, RegisterRequest, TokenResponse, UserResponse
+from app.schemas.m1_auth_users import (
+    LoginRequest,
+    PasswordRecoveryRequest,
+    PasswordRecoveryResponse,
+    RegisterRequest,
+    TokenResponse,
+    UserResponse,
+)
 from app.services.m1_auth_users import (
     AuthenticationError,
+    PasswordRecoveryError,
     authenticate_user,
+    recover_user_password,
     register_client_account,
 )
 
@@ -92,7 +101,27 @@ def logout(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/api/v1/auth/password-recovery", status_code=status.HTTP_200_OK, summary="E-003 Recuperar contraseña")
-def password_recovery() -> dict[str, str]:
+@router.post(
+    "/api/v1/auth/password-recovery",
+    response_model=PasswordRecoveryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="E-003 Recuperar contraseña",
+)
+def password_recovery(
+    data: PasswordRecoveryRequest,
+    db: Session = Depends(get_db),
+) -> PasswordRecoveryResponse:
     """SYS-FR-003 | Público | Gestionar recuperación de clave en dos pasos."""
-    return {"endpoint": "E-003", "status": "pendiente_implementacion"}
+    try:
+        step, message = recover_user_password(
+            db=db,
+            email=str(data.email),
+            recovery_code=data.recovery_code,
+            new_password=data.new_password,
+        )
+        return PasswordRecoveryResponse(step=step, message=message)
+    except PasswordRecoveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc

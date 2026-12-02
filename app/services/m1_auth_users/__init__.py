@@ -2,8 +2,10 @@
 
 from app.services.m1_auth_users.auth_service import (
     AuthenticationError,
+    PasswordRecoveryError,
     authenticate_user,
+    recover_user_password,
     register_client_account,
 )
 
-__all__ = ["AuthenticationError", "authenticate_user", "register_client_account"]
+__all__ = ["AuthenticationError", "PasswordRecoveryError", "authenticate_user", "recover_user_password", "register_client_account"]

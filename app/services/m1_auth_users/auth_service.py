@@ -1,6 +1,7 @@
-"""Servicio de registro, autenticación y gestión de sesiones para SG Bijoux."""
+"""Servicio de registro, autenticación, recuperación y gestión de sesiones para SG Bijoux."""
 
 from datetime import datetime, timedelta, timezone
+import secrets
 from uuid import uuid4
 
 import jwt
@@ -16,11 +17,20 @@ from app.repositories.m1_auth_users.user_repository import (
     create_client_user,
     create_user_session,
     get_persona_by_email,
+    update_user_password,
 )
+
+# Almacén temporal en memoria para códigos de recuperación: {email_normalizado: (codigo, expires_at_utc)}
+_RECOVERY_CODES: dict[str, tuple[str, datetime]] = {}
+_RECOVERY_CODE_TTL_MINUTES = 10
 
 
 class AuthenticationError(Exception):
     """Error cuando el correo, contraseña o estado de cuenta no son válidos."""
+
+
+class PasswordRecoveryError(Exception):
+    """Error cuando el código de recuperación es inválido o ha expirado."""
 
 
 def _split_full_name(full_name: str) -> tuple[str, str]:
@@ -134,3 +144,65 @@ def authenticate_user(
         raise
 
     return access_token, expires_in
+
+
+def recover_user_password(
+    db: Session,
+    email: str,
+    recovery_code: str | None = None,
+    new_password: str | None = None,
+) -> tuple[str, str]:
+    """Gestiona la recuperación de contraseña en dos pasos (SYS-FR-003)."""
+    normalized_email = email.strip().lower()
+    now_utc = datetime.now(timezone.utc)
+
+    # Paso 1: Solicitud de código de verificación
+    if recovery_code is None and new_password is None:
+        persona = get_persona_by_email(db, normalized_email)
+        if persona is not None and persona.usuario is not None:
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            expires_at = now_utc + timedelta(minutes=_RECOVERY_CODE_TTL_MINUTES)
+            _RECOVERY_CODES[normalized_email] = (code, expires_at)
+
+        return (
+            "verification_sent",
+            "Si el correo está registrado, se ha generado un código de verificación.",
+        )
+
+    # Paso 2: Validación de código y actualización de contraseña
+    entry = _RECOVERY_CODES.get(normalized_email)
+    if entry is None:
+        raise PasswordRecoveryError("El código de verificación es inválido o ha expirado.")
+
+    expected_code, expires_at = entry
+    if now_utc > expires_at:
+        _RECOVERY_CODES.pop(normalized_email, None)
+        raise PasswordRecoveryError("El código de verificación ha expirado. Solicita uno nuevo.")
+
+    provided_code = (recovery_code or "").strip()
+    if not secrets.compare_digest(provided_code, expected_code):
+        raise PasswordRecoveryError("El código de verificación es inválido.")
+
+    persona = get_persona_by_email(db, normalized_email)
+    if persona is None or persona.usuario is None:
+        _RECOVERY_CODES.pop(normalized_email, None)
+        raise PasswordRecoveryError("No fue posible completar la recuperación para este correo.")
+
+    assert new_password is not None  # Ya validado por PasswordRecoveryRequest
+    new_hash_str = hash_password(new_password)
+
+    try:
+        update_user_password(
+            db=db,
+            usuario=persona.usuario,
+            new_password_hash=new_hash_str.encode("utf-8"),
+        )
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
+    _RECOVERY_CODES.pop(normalized_email, None)
+    return (
+        "password_updated",
+        "La contraseña se ha actualizado correctamente.",
+    )
