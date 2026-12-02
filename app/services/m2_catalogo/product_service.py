@@ -43,7 +43,7 @@ class ProductService:
             stock=data.stock,
             category_id=data.category_id,
             image_url=data.image_url,
-            is_active=True,
+            is_active=True if data.stock > 0 else False,
         )
         try:
             return ProductRepository.create(db, product)
@@ -82,6 +82,14 @@ class ProductService:
 
         for field, value in changes.items():
             setattr(product, field, value)
+
+        # SYS-FR-007:
+        # 1) Si no quedan existencias (stock <= 0) y no se fuerza is_active=True, se suspende.
+        # 2) Si vuelve a haber existencias (stock > 0) y no se fuerza is_active=False, se reactiva.
+        if product.stock <= 0 and changes.get("is_active") is not True:
+            product.is_active = False
+        elif product.stock > 0 and changes.get("is_active") is not False:
+            product.is_active = True
 
         try:
             return ProductRepository.save(db, product)

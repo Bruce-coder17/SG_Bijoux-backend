@@ -30,19 +30,40 @@ from app.services.m2_catalogo.product_service import (
 router = APIRouter(tags=["Módulo 2 - Productos y Categorías"])
 
 ALLOWED_CATEGORY_ROLES = {"SUPER_ADMIN", "ADMIN"}
+ALLOWED_PRODUCT_ROLES = {
+    "SUPER_ADMIN",
+    "ADMIN",
+    "WORKER",
+    "TRABAJADOR",
+    "STAFF",
+    "VENDEDOR",
+}
 
 
-def _require_category_manager(current_user=Depends(get_current_user)):
+def _extract_role_name(current_user) -> str:
     raw_role = (
         current_user.get("role")
         if isinstance(current_user, dict)
         else getattr(current_user, "role", None)
     )
-    role_name = raw_role.value if hasattr(raw_role, "value") else str(raw_role or "")
-    if role_name.upper() not in ALLOWED_CATEGORY_ROLES:
+    role_value = raw_role.value if hasattr(raw_role, "value") else str(raw_role or "")
+    return role_value.upper()
+
+
+def _require_category_manager(current_user=Depends(get_current_user)):
+    if _extract_role_name(current_user) not in ALLOWED_CATEGORY_ROLES:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No tienes permisos para administrar categorias.",
+        )
+    return current_user
+
+
+def _require_product_manager(current_user=Depends(get_current_user)):
+    if _extract_role_name(current_user) not in ALLOWED_PRODUCT_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permisos para gestionar productos.",
         )
     return current_user
 
@@ -179,9 +200,9 @@ def get_product_detail(id: int) -> dict[str, str]:
 def create_product(
     data: ProductCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(_require_category_manager),
+    current_user=Depends(_require_product_manager),
 ):
-    """SYS-FR-005 | Administrador | Registrar accesorio de mostacilla con código único y precio > 0."""
+    """SYS-FR-005 | Administrador / Trabajador | Registrar accesorio de mostacilla con código único y precio > 0."""
     _ = current_user
     try:
         return ProductService.create_product(db=db, data=data)
@@ -208,9 +229,9 @@ def update_product(
     id: int,
     data: ProductUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(_require_category_manager),
+    current_user=Depends(_require_product_manager),
 ):
-    """SYS-FR-006; SYS-FR-007 | Administrador | Actualizar datos o suspender lógicamente un producto."""
+    """SYS-FR-006; SYS-FR-007 | Administrador / Trabajador | Actualizar datos o suspender lógicamente un producto."""
     _ = current_user
     try:
         return ProductService.update_product(db=db, product_id=id, data=data)
