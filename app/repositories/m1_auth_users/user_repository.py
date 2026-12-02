@@ -65,6 +65,17 @@ def create_client_user(
     role_name = rol_cliente.nombre_rol or "CLIENTE"
     return persona, usuario, role_name
 
+def update_user_password(
+    db: Session,
+    usuario: Usuario,
+    new_password_hash: bytes,
+) -> Usuario:
+    """Actualiza el hash de contraseña (en bytes) de un registro de Usuario."""
+    usuario.password_p = new_password_hash[:255]
+    db.add(usuario)
+    db.commit()
+    db.refresh(usuario)
+    return usuario
 
 def create_user_session(db: Session, session_record: UserSession) -> UserSession:
     """Guarda un registro de sesión activa en MySQL."""
