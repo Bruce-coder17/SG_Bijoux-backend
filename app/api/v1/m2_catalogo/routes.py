@@ -10,7 +10,11 @@ from app.schemas.m2_catalogo.category import (
     CategoryResponse,
     CategoryUpdate,
 )
-from app.schemas.m2_catalogo.product import ProductCreate, ProductResponse
+from app.schemas.m2_catalogo.product import (
+    ProductCreate,
+    ProductResponse,
+    ProductUpdate,
+)
 from app.services.m2_catalogo.category_service import (
     CategoryDuplicateError,
     CategoryNotFoundError,
@@ -19,6 +23,7 @@ from app.services.m2_catalogo.category_service import (
 from app.services.m2_catalogo.product_service import (
     ProductDuplicateError,
     ProductInvalidReferenceError,
+    ProductNotFoundError,
     ProductService,
 )
 
@@ -193,10 +198,37 @@ def create_product(
 
 
 # ==========================================================================================================================#
-@router.patch("/api/v1/productos/{id}", status_code=status.HTTP_200_OK, summary="E-017 Actualizar o suspender producto")
-def update_product(id: int) -> dict[str, str]:
+@router.patch(
+    "/api/v1/productos/{id}",
+    response_model=ProductResponse,
+    status_code=status.HTTP_200_OK,
+    summary="E-017 Actualizar o suspender producto",
+)
+def update_product(
+    id: int,
+    data: ProductUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(_require_category_manager),
+):
     """SYS-FR-006; SYS-FR-007 | Administrador | Actualizar datos o suspender lógicamente un producto."""
-    return {"endpoint": "E-017", "id": str(id), "status": "pendiente_implementacion"}
+    _ = current_user
+    try:
+        return ProductService.update_product(db=db, product_id=id, data=data)
+    except ProductNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except ProductDuplicateError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except ProductInvalidReferenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
 
 
 # ==========================================================================================================================#

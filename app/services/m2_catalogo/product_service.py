@@ -4,11 +4,15 @@ from sqlalchemy.orm import Session
 from app.models.m2_catalogo.product import Product
 from app.repositories.m2_catalogo.category_repository import CategoryRepository
 from app.repositories.m2_catalogo.product_repository import ProductRepository
-from app.schemas.m2_catalogo.product import ProductCreate
+from app.schemas.m2_catalogo.product import ProductCreate, ProductUpdate
 
 
 class ProductServiceError(Exception):
     """Error base de reglas de negocio en productos."""
+
+
+class ProductNotFoundError(ProductServiceError):
+    """Error cuando el producto solicitado no existe."""
 
 
 class ProductDuplicateError(ProductServiceError):
@@ -47,6 +51,44 @@ class ProductService:
             db.rollback()
             raise ProductDuplicateError(
                 "No fue posible registrar el producto por conflicto de datos."
+            ) from exc
+        except SQLAlchemyError:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def update_product(
+        db: Session, product_id: int, data: ProductUpdate
+    ) -> Product:
+        product = ProductRepository.get_by_id(db, product_id)
+        if product is None:
+            raise ProductNotFoundError("El producto solicitado no existe.")
+
+        changes = data.model_dump(exclude_unset=True)
+
+        if "sku" in changes and changes["sku"] is not None:
+            existing = ProductRepository.get_by_sku(db, changes["sku"])
+            if existing is not None and existing.id != product.id:
+                raise ProductDuplicateError(
+                    "Ya existe otro producto con ese codigo."
+                )
+
+        if "category_id" in changes and changes["category_id"] is not None:
+            category = CategoryRepository.get_by_id(db, changes["category_id"])
+            if category is None or not category.is_active:
+                raise ProductInvalidReferenceError(
+                    "La categoria indicada no existe o no esta activa."
+                )
+
+        for field, value in changes.items():
+            setattr(product, field, value)
+
+        try:
+            return ProductRepository.save(db, product)
+        except IntegrityError as exc:
+            db.rollback()
+            raise ProductDuplicateError(
+                "No fue posible actualizar el producto por conflicto de datos."
             ) from exc
         except SQLAlchemyError:
             db.rollback()
