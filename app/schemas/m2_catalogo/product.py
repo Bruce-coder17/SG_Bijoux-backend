@@ -37,6 +37,45 @@ class ProductCreate(BaseModel):
         return cleaned if cleaned else None
 
 
+class ProductUpdate(BaseModel):
+    sku: str | None = Field(default=None, min_length=2, max_length=50)
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    price: Decimal | None = Field(default=None, gt=Decimal("0"), max_digits=12, decimal_places=2)
+    stock: int | None = Field(default=None, ge=0)
+    category_id: int | None = Field(default=None, gt=0)
+    image_url: str | None = Field(default=None, max_length=500)
+    is_active: bool | None = Field(default=None)
+
+    @field_validator("sku")
+    @classmethod
+    def validate_sku(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().upper()
+        if not cleaned:
+            raise ValueError("El codigo del producto no puede estar vacio.")
+        return cleaned
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("El nombre del producto no puede estar vacio.")
+        return cleaned
+
+    @field_validator("description", "image_url")
+    @classmethod
+    def validate_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+
+
 class ProductResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
