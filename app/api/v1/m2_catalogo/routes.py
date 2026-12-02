@@ -168,26 +168,52 @@ def deactivate_category(
 
 
 # ==========================================================================================================================#
-@router.get("/api/v1/productos", status_code=status.HTTP_200_OK, summary="E-014 Consultar catálogo de productos")
+@router.get(
+    "/api/v1/productos",
+    response_model=list[ProductResponse],
+    status_code=status.HTTP_200_OK,
+    summary="E-014 Consultar catálogo de productos",
+)
 def list_products(
-    q: str | None = None,
-    categoria: str | None = None,
-    precioMax: float | None = None,
-    disponible: bool | None = None,
-) -> dict[str, object]:
+    q: str | None = Query(default=None),
+    categoria: str | None = Query(default=None),
+    precioMax: float | None = Query(default=None, gt=0),
+    disponible: bool | None = Query(default=None),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
     """SYS-FR-012; SYS-FR-036 | Público / Cliente; Vendedor; Administrador | Catálogo con búsqueda y filtros."""
-    return {
-        "endpoint": "E-014",
-        "filters": {"q": q, "categoria": categoria, "precioMax": precioMax, "disponible": disponible},
-        "status": "pendiente_implementacion",
-    }
+    return ProductService.list_products(
+        db=db,
+        q=q,
+        categoria=categoria,
+        precio_max=precioMax,
+        disponible=disponible,
+        skip=skip,
+        limit=limit,
+    )
 
 
 # ==========================================================================================================================#
-@router.get("/api/v1/productos/{id}", status_code=status.HTTP_200_OK, summary="E-015 Detalle de producto")
-def get_product_detail(id: int) -> dict[str, str]:
+@router.get(
+    "/api/v1/productos/{id}",
+    response_model=ProductResponse,
+    status_code=status.HTTP_200_OK,
+    summary="E-015 Detalle de producto",
+)
+def get_product_detail(
+    id: int,
+    db: Session = Depends(get_db),
+):
     """SYS-FR-012 | Público / Cliente; Vendedor; Administrador | Consultar detalle de un producto."""
-    return {"endpoint": "E-015", "id": str(id), "status": "pendiente_implementacion"}
+    try:
+        return ProductService.get_product_by_id(db=db, product_id=id)
+    except ProductNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
 
 
 # ==========================================================================================================================#
