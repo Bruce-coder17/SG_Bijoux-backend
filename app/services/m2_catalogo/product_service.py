@@ -1,3 +1,4 @@
+from decimal import Decimal
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -83,9 +84,6 @@ class ProductService:
         for field, value in changes.items():
             setattr(product, field, value)
 
-        # SYS-FR-007:
-        # 1) Si no quedan existencias (stock <= 0) y no se fuerza is_active=True, se suspende.
-        # 2) Si vuelve a haber existencias (stock > 0) y no se fuerza is_active=False, se reactiva.
         if product.stock <= 0 and changes.get("is_active") is not True:
             product.is_active = False
         elif product.stock > 0 and changes.get("is_active") is not False:
@@ -101,3 +99,30 @@ class ProductService:
         except SQLAlchemyError:
             db.rollback()
             raise
+
+    @staticmethod
+    def list_products(
+        db: Session,
+        q: str | None = None,
+        categoria: str | None = None,
+        precio_max: Decimal | float | None = None,
+        disponible: bool | None = None,
+        skip: int = 0,
+        limit: int = 50,
+    ) -> list[Product]:
+        return ProductRepository.list_products(
+            db=db,
+            q=q,
+            categoria=categoria,
+            precio_max=precio_max,
+            disponible=disponible,
+            skip=skip,
+            limit=limit,
+        )
+
+    @staticmethod
+    def get_product_by_id(db: Session, product_id: int) -> Product:
+        product = ProductRepository.get_by_id(db, product_id)
+        if product is None:
+            raise ProductNotFoundError("El producto solicitado no existe.")
+        return product
