@@ -7,6 +7,7 @@ from app.repositories.m1_auth_users.user_repository import (
     get_persona_by_email,
     get_persona_by_id,
     get_session_by_jti_and_user,
+    revoke_user_session,
     update_user_password,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "get_persona_by_email",
     "get_persona_by_id",
     "get_session_by_jti_and_user",
+    "revoke_user_session",
     "update_user_password",
 ]

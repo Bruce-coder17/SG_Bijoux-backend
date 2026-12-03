@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.m1_auth_users.user import Persona, Rol, Usuario
 from app.models.m1_auth_users.user_session import UserSession
 
+from datetime import datetime, timezone
 
 def get_persona_by_email(db: Session, email: str) -> Persona | None:
     """Busca una persona por correo normalizado en minúsculas."""
@@ -97,3 +98,12 @@ def get_session_by_jti_and_user(
             UserSession.user_id == user_id,
         )
     )
+
+def revoke_user_session(db: Session, session_record: UserSession) -> UserSession:
+    """SYS-FR-034 | Marca la sesión del token actual como inactiva y registra revocación."""
+    session_record.is_active = False
+    session_record.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.add(session_record)
+    db.commit()
+    db.refresh(session_record)
+    return session_record

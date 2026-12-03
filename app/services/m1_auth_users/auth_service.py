@@ -18,6 +18,7 @@ from app.repositories.m1_auth_users.user_repository import (
     create_user_session,
     get_persona_by_email,
     update_user_password,
+    revoke_user_session,
 )
 
 # Almacén temporal en memoria para códigos de recuperación: {email_normalizado: (codigo, expires_at_utc)}
@@ -206,3 +207,8 @@ def recover_user_password(
         "password_updated",
         "La contraseña se ha actualizado correctamente.",
     )
+
+
+def logout_user_session(db: Session, session_record: UserSession) -> None:
+    """SYS-FR-034 | Cierra la sesión activa asociada al JWT actual."""
+    revoke_user_session(db=db, session_record=session_record)

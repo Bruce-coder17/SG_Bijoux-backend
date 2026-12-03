@@ -23,6 +23,7 @@ from app.services.m1_auth_users import (
     authenticate_user,
     recover_user_password,
     register_client_account,
+    logout_user_session,
 )
 
 router = APIRouter(tags=["Módulo 1 - Autenticación y Usuarios"])
@@ -95,11 +96,8 @@ def logout(
 ) -> Response:
     """SYS-FR-034 | Usuario autenticado | Revoca únicamente la sesión del token actual."""
     session_record, _ = session_and_user
-    session_record.is_active = False
-    session_record.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    db.commit()
+    logout_user_session(db=db, session_record=session_record)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
 
 @router.post(
     "/api/v1/auth/password-recovery",
@@ -125,3 +123,4 @@ def password_recovery(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
+        
