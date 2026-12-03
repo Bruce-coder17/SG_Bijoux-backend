@@ -7,16 +7,23 @@ from sqlalchemy import engine_from_config, pool
 from app.core.config import settings
 from app.infrastructure.database.base import Base
 
-# Importar aquí los modelos ORM a medida que cada módulo los cree para que Alembic los detecte
+# Modelos ORM detectados por Alembic
 from app.models.m1_auth_users.user import Persona, Rol, Usuario  # noqa: F401
 from app.models.m1_auth_users.user_session import UserSession  # noqa: F401
+from app.models.m2_catalogo.category import Category  # noqa: F401
+from app.models.m2_catalogo.product import Product  # noqa: F401
+from app.models.m3_inv_carrito.cart_order import (  # noqa: F401
+    CartItem,
+    Order,
+    OrderItem,
+    OrderShipping,
+)
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Toma la URL real desde .env escapando % si existiera
 config.set_main_option(
     "sqlalchemy.url",
     settings.DATABASE_URL.replace("%", "%%"),
@@ -24,11 +31,13 @@ config.set_main_option(
 
 target_metadata = Base.metadata
 
+
 def include_object(object, name, type_, reflected, compare_to):
     """Evita que Alembic intente borrar tablas de módulos aún no modelados en ORM."""
     if type_ == "table" and reflected and compare_to is None:
         return False
     return True
+
 
 def run_migrations_offline() -> None:
     """Ejecuta migraciones en modo offline generando SQL."""
