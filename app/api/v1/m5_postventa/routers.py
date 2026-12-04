@@ -15,6 +15,7 @@ from app.schemas.m5_postventa.postventa import (
     PqrsGestionarRequest,
     PqrsResponse,
 )
+from app.schemas.m5_postventa.reportes import ReporteVentasResponse
 from app.services.m5_postventa.compras_service import (
     FiltroFechaInvalidoError,
     consultar_mis_compras,
@@ -33,6 +34,10 @@ from app.services.m5_postventa.postventa_service import (
     listar_pqrs_por_rol,
     registrar_pqrs,
     solicitar_devolucion,
+)
+from app.services.m5_postventa.reportes_service import (
+    RangoFechasReporteInvalidoError,
+    generar_reporte_ventas,
 )
 
 router = APIRouter(tags=["Módulo 5 - Comprobantes y Postventa"])
@@ -257,5 +262,40 @@ def patch_devolucion(
     except DevolucionYaGestionadaError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get(
+    "/api/v1/reportes/ventas",
+    response_model=ReporteVentasResponse,
+    status_code=status.HTTP_200_OK,
+    summary="E-043 Consultar reporte consolidado de ventas",
+)
+def get_reporte_ventas(
+    fecha_inicio: str | None = Query(default=None),
+    fecha_fin: str | None = Query(default=None),
+    product_id: int | None = Query(default=None, gt=0),
+    category_id: int | None = Query(default=None, gt=0),
+    current_auth: tuple[Usuario, Persona, str, str] = Depends(
+        require_roles("ADMINISTRADOR")
+    ),
+    db: Session = Depends(get_db),
+) -> ReporteVentasResponse:
+    """SYS-FR-033 | Administrador | Reporte de ventas, ingresos, costos y top productos."""
+    f_ini = _validar_formato_fecha(fecha_inicio, "fecha_inicio")
+    f_fin = _validar_formato_fecha(fecha_fin, "fecha_fin")
+    try:
+        reporte = generar_reporte_ventas(
+            db=db,
+            fecha_inicio=f_ini,
+            fecha_fin=f_fin,
+            product_id=product_id,
+            category_id=category_id,
+        )
+        return ReporteVentasResponse(**reporte)
+    except RangoFechasReporteInvalidoError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
