@@ -2,6 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.m2_catalogo.category import Category
+from app.models.m2_catalogo.product import Product
 
 
 class CategoryRepository:
@@ -15,6 +16,16 @@ class CategoryRepository:
         return db.scalar(
             select(Category).where(func.lower(Category.name) == normalized)
         )
+
+    @staticmethod
+    def count_active_products(db: Session, category_id: int) -> int:
+        count = db.scalar(
+            select(func.count(Product.id)).where(
+                Product.category_id == category_id,
+                Product.is_active.is_(True),
+            )
+        )
+        return int(count or 0)
 
     @staticmethod
     def list_categories(
