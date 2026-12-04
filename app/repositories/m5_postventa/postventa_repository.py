@@ -96,3 +96,16 @@ def list_devoluciones(db: Session, cliente_id: int | None = None) -> list[Devolu
     if cliente_id is not None:
         stmt = stmt.where(Devolucion.cliente_id == cliente_id)
     return list(db.scalars(stmt.order_by(Devolucion.id.desc())).all())
+
+def get_devolucion_by_id(db: Session, devolucion_id: int) -> Devolucion | None:
+    return db.scalar(select(Devolucion).where(Devolucion.id == devolucion_id))
+
+
+def save_devolucion_gestion(
+    db: Session, devolucion: Devolucion, decision: str, observaciones: str
+) -> Devolucion:
+    devolucion.estado = decision
+    devolucion.observaciones_vendedor = observaciones
+    db.commit()
+    db.refresh(devolucion)
+    return devolucion

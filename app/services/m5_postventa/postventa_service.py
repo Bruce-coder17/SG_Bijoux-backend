@@ -8,16 +8,19 @@ from app.repositories.m5_postventa.postventa_repository import (
     create_devolucion_record,
     create_pqrs_record,
     get_cantidad_devuelta_activa,
+    get_devolucion_by_id,
     get_order_item_for_client,
     get_pqrs_by_id,
     get_user_order_by_id,
     list_devoluciones,
     list_pqrs,
+    save_devolucion_gestion,
     save_pqrs_gestion,
 )
 
 DIAS_GARANTIA_DEVOLUCION = 30
 ESTADOS_PEDIDO_NO_ELEGIBLES = {"CANCELADO", "PENDIENTE"}
+ESTADOS_DEVOLUCION_RESUELTOS = {"APROBADA", "RECHAZADA"}
 
 
 class PedidoNoEncontradoError(LookupError):
@@ -40,8 +43,21 @@ class DevolucionNoElegibleError(RuntimeError):
     pass
 
 
+class DevolucionNoEncontradaError(LookupError):
+    pass
+
+
+class DevolucionYaGestionadaError(RuntimeError):
+    pass
+
+
 def registrar_pqrs(
-    db: Session, cliente_id: int, tipo: str, asunto: str, descripcion: str, order_id: int | None = None
+    db: Session,
+    cliente_id: int,
+    tipo: str,
+    asunto: str,
+    descripcion: str,
+    order_id: int | None = None,
 ) -> Pqrs:
     if order_id is not None and get_user_order_by_id(db, order_id=order_id, user_id=cliente_id) is None:
         raise PedidoNoEncontradoError("El pedido indicado no existe o no pertenece al cliente.")
@@ -70,7 +86,13 @@ def gestionar_pqrs(db: Session, pqrs_id: int, respuesta: str, estado: str) -> Pq
 
 
 def solicitar_devolucion(
-    db: Session, cliente_id: int, order_id: int, product_id: int, cantidad: int, motivo: str, evidencia_url: str
+    db: Session,
+    cliente_id: int,
+    order_id: int,
+    product_id: int,
+    cantidad: int,
+    motivo: str,
+    evidencia_url: str,
 ) -> Devolucion:
     res = get_order_item_for_client(db, order_id=order_id, product_id=product_id, user_id=cliente_id)
     if res is None:
@@ -94,3 +116,28 @@ def solicitar_devolucion(
 
 def listar_devoluciones_por_rol(db: Session, rol: str, user_id: int) -> list[Devolucion]:
     return list_devoluciones(db, cliente_id=None if rol.upper() == "VENDEDOR" else user_id)
+
+
+def gestionar_devolucion(
+    db: Session,
+    devolucion_id: int,
+    decision: str,
+    observaciones: str,
+) -> Devolucion:
+    devolucion = get_devolucion_by_id(db, devolucion_id=devolucion_id)
+    if devolucion is None:
+        raise DevolucionNoEncontradaError("La solicitud de devolución no existe.")
+    if (devolucion.estado or "").strip().upper() in ESTADOS_DEVOLUCION_RESUELTOS:
+        raise DevolucionYaGestionadaError(
+            "La devolución ya fue resuelta de forma definitiva y no puede modificarse."
+        )
+    try:
+        return save_devolucion_gestion(
+            db=db,
+            devolucion=devolucion,
+            decision=decision,
+            observaciones=observaciones,
+        )
+    except SQLAlchemyError:
+        db.rollback()
+        raise
