@@ -7,13 +7,21 @@ from app.core.security_deps import require_roles
 from app.infrastructure.database.session import get_db
 from app.models.m1_auth_users.user import Persona, Usuario
 from app.schemas.m5_postventa.compras import CompraHistorialResponse
-from app.schemas.m5_postventa.postventa import PqrsCreateRequest, PqrsResponse
+from app.schemas.m5_postventa.postventa import (
+    PqrsCreateRequest,
+    PqrsGestionarRequest,
+    PqrsResponse,
+)
 from app.services.m5_postventa.compras_service import (
     FiltroFechaInvalidoError,
     consultar_mis_compras,
 )
 from app.services.m5_postventa.postventa_service import (
     PedidoNoEncontradoError,
+    PqrsBloqueadaError,
+    PqrsNoEncontradaError,
+    gestionar_pqrs,
+    listar_pqrs_por_rol,
     registrar_pqrs,
 )
 
@@ -93,5 +101,60 @@ def crear_pqrs(
     except PedidoNoEncontradoError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get(
+    "/api/v1/pqrs",
+    response_model=list[PqrsResponse],
+    status_code=status.HTTP_200_OK,
+    summary="E-038 Consultar listado de PQRS según rol",
+)
+def get_pqrs(
+    current_auth: tuple[Usuario, Persona, str, str] = Depends(
+        require_roles("CLIENTE", "VENDEDOR")
+    ),
+    db: Session = Depends(get_db),
+) -> list[PqrsResponse]:
+    """SYS-FR-029; SYS-FR-030 | Cliente / Vendedor | Lista PQRS propias o bandeja."""
+    _, persona, rol_codigo, _ = current_auth
+    registros = listar_pqrs_por_rol(
+        db=db,
+        rol=rol_codigo,
+        user_id=persona.id_persona,
+    )
+    return [PqrsResponse.model_validate(item) for item in registros]
+
+
+@router.patch(
+    "/api/v1/pqrs/{pqrs_id}",
+    response_model=PqrsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="E-039 Gestionar PQRS (respuesta y estado)",
+)
+def patch_pqrs(
+    pqrs_id: int,
+    payload: PqrsGestionarRequest,
+    current_auth: tuple[Usuario, Persona, str, str] = Depends(require_roles("VENDEDOR")),
+    db: Session = Depends(get_db),
+) -> PqrsResponse:
+    """SYS-FR-030 | Vendedor | Registra respuesta y actualiza estado."""
+    try:
+        actualizada = gestionar_pqrs(
+            db=db,
+            pqrs_id=pqrs_id,
+            respuesta=payload.respuesta,
+            estado=payload.estado,
+        )
+        return PqrsResponse.model_validate(actualizada)
+    except PqrsNoEncontradaError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except PqrsBloqueadaError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc

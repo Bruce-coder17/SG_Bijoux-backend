@@ -35,3 +35,32 @@ def create_pqrs_record(
     db.commit()
     db.refresh(pqrs)
     return pqrs
+
+
+def list_pqrs(db: Session, cliente_id: int | None = None) -> list[Pqrs]:
+    """Lista las PQRS de un cliente específico o todas si cliente_id es None."""
+    stmt = select(Pqrs)
+    if cliente_id is not None:
+        stmt = stmt.where(Pqrs.cliente_id == cliente_id)
+    stmt = stmt.order_by(Pqrs.created_at.desc(), Pqrs.id.desc())
+    return list(db.scalars(stmt).all())
+
+
+def get_pqrs_by_id(db: Session, pqrs_id: int) -> Pqrs | None:
+    """Obtiene una PQRS por su identificador primario."""
+    stmt = select(Pqrs).where(Pqrs.id == pqrs_id)
+    return db.scalar(stmt)
+
+
+def save_pqrs_gestion(
+    db: Session,
+    pqrs: Pqrs,
+    respuesta: str,
+    estado: str,
+) -> Pqrs:
+    """Guarda la respuesta y el nuevo estado de una PQRS."""
+    pqrs.respuesta = respuesta
+    pqrs.estado = estado
+    db.commit()
+    db.refresh(pqrs)
+    return pqrs

@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 TipoPqrs = Literal["PETICION", "QUEJA", "RECLAMO", "SUGERENCIA"]
+EstadoPqrs = Literal["PENDIENTE", "EN_PROCESO", "RESUELTA", "CERRADA"]
 
 
 class PqrsCreateRequest(BaseModel):
@@ -23,8 +24,23 @@ class PqrsCreateRequest(BaseModel):
         return limpio
 
 
+class PqrsGestionarRequest(BaseModel):
+    """Datos para que el vendedor responda y actualice el estado de una PQRS (SYS-FR-030)."""
+
+    respuesta: str = Field(min_length=3, max_length=3000)
+    estado: EstadoPqrs
+
+    @field_validator("respuesta")
+    @classmethod
+    def validar_respuesta_no_vacia(cls, value: str) -> str:
+        limpia = value.strip()
+        if not limpia:
+            raise ValueError("La respuesta no puede estar vacía.")
+        return limpia
+
+
 class PqrsResponse(BaseModel):
-    """Respuesta devuelta al registrar o consultar una PQRS."""
+    """Respuesta devuelta al registrar, consultar o gestionar una PQRS."""
 
     model_config = ConfigDict(from_attributes=True)
 
