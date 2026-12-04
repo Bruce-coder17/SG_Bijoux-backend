@@ -1,4 +1,5 @@
 from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
@@ -6,9 +7,14 @@ from app.core.security_deps import require_roles
 from app.infrastructure.database.session import get_db
 from app.models.m1_auth_users.user import Persona, Usuario
 from app.schemas.m5_postventa.compras import CompraHistorialResponse
+from app.schemas.m5_postventa.postventa import PqrsCreateRequest, PqrsResponse
 from app.services.m5_postventa.compras_service import (
     FiltroFechaInvalidoError,
     consultar_mis_compras,
+)
+from app.services.m5_postventa.postventa_service import (
+    PedidoNoEncontradoError,
+    registrar_pqrs,
 )
 
 router = APIRouter(tags=["Módulo 5 - Comprobantes y Postventa"])
@@ -57,5 +63,35 @@ def get_mis_compras(
     except FiltroFechaInvalidoError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/api/v1/pqrs",
+    response_model=PqrsResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="E-037 Registrar PQRS",
+)
+def crear_pqrs(
+    payload: PqrsCreateRequest,
+    current_auth: tuple[Usuario, Persona, str, str] = Depends(require_roles("CLIENTE")),
+    db: Session = Depends(get_db),
+) -> PqrsResponse:
+    """SYS-FR-029 | Cliente | Registra una PQRS y devuelve el número/ID de solicitud."""
+    _, persona, _, _ = current_auth
+    try:
+        creada = registrar_pqrs(
+            db=db,
+            cliente_id=persona.id_persona,
+            tipo=payload.tipo,
+            asunto=payload.asunto,
+            descripcion=payload.descripcion,
+            order_id=payload.order_id,
+        )
+        return PqrsResponse.model_validate(creada)
+    except PedidoNoEncontradoError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
