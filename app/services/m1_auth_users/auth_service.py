@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.email_service import EmailDeliveryError, send_password_recovery_email
 from app.core.exceptions import ConflictError
 from app.core.security import hash_password, verify_password
 from app.models.m1_auth_users.user import Persona, Usuario
@@ -17,13 +18,14 @@ from app.repositories.m1_auth_users.user_repository import (
     create_client_user,
     create_user_session,
     get_persona_by_email,
-    update_user_password,
     revoke_user_session,
+    update_user_password,
 )
 
 # Almacén temporal en memoria para códigos de recuperación: {email_normalizado: (codigo, expires_at_utc)}
 _RECOVERY_CODES: dict[str, tuple[str, datetime]] = {}
-_RECOVERY_CODE_TTL_MINUTES = 10
+# Vigencia estricta de 30 minutos según regla de negocio RN-03
+_RECOVERY_CODE_TTL_MINUTES = 30
 
 
 class AuthenticationError(Exception):
@@ -153,11 +155,11 @@ def recover_user_password(
     recovery_code: str | None = None,
     new_password: str | None = None,
 ) -> tuple[str, str]:
-    """Gestiona la recuperación de contraseña en dos pasos (SYS-FR-003)."""
+    """Gestiona la recuperación de contraseña en dos pasos (E-003 / SYS-FR-003 / RN-03)."""
     normalized_email = email.strip().lower()
     now_utc = datetime.now(timezone.utc)
 
-    # Paso 1: Solicitud de código de verificación
+    # Paso 1: Solicitud y envío por correo del código de verificación
     if recovery_code is None and new_password is None:
         persona = get_persona_by_email(db, normalized_email)
         if persona is not None and persona.usuario is not None:
@@ -165,18 +167,30 @@ def recover_user_password(
             expires_at = now_utc + timedelta(minutes=_RECOVERY_CODE_TTL_MINUTES)
             _RECOVERY_CODES[normalized_email] = (code, expires_at)
 
+            try:
+                send_password_recovery_email(
+                    recipient_email=normalized_email,
+                    recovery_code=code,
+                    ttl_minutes=_RECOVERY_CODE_TTL_MINUTES,
+                )
+            except EmailDeliveryError:
+                # Se limpia el código si el correo no pudo entregarse para evitar estados inconsistentes
+                _RECOVERY_CODES.pop(normalized_email, None)
+
+        # Se retorna siempre el mismo mensaje para no revelar si el correo existe en la BD
         return (
             "verification_sent",
-            "Si el correo está registrado, se ha generado un código de verificación.",
+            "Si el correo está registrado, hemos enviado un código de verificación válido por 30 minutos.",
         )
 
-    # Paso 2: Validación de código y actualización de contraseña
+    # Paso 2: Validación del código temporal (vigente y de un solo uso) y actualización de clave
     entry = _RECOVERY_CODES.get(normalized_email)
     if entry is None:
-        raise PasswordRecoveryError("El código de verificación es inválido o ha expirado.")
+        raise PasswordRecoveryError("El código de verificación es inválido o ya fue utilizado.")
 
     expected_code, expires_at = entry
     if now_utc > expires_at:
+        # Se elimina el código vencido para obligar a solicitar uno nuevo
         _RECOVERY_CODES.pop(normalized_email, None)
         raise PasswordRecoveryError("El código de verificación ha expirado. Solicita uno nuevo.")
 
@@ -189,7 +203,7 @@ def recover_user_password(
         _RECOVERY_CODES.pop(normalized_email, None)
         raise PasswordRecoveryError("No fue posible completar la recuperación para este correo.")
 
-    assert new_password is not None  # Ya validado por PasswordRecoveryRequest
+    assert new_password is not None  # Ya validado por el esquema PasswordRecoveryRequest
     new_hash_str = hash_password(new_password)
 
     try:
@@ -202,6 +216,7 @@ def recover_user_password(
         db.rollback()
         raise
 
+    # Se elimina el código al completarse el cambio para garantizar que sea de un único uso
     _RECOVERY_CODES.pop(normalized_email, None)
     return (
         "password_updated",
