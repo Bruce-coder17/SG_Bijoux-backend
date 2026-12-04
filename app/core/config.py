@@ -26,6 +26,13 @@ class Settings(BaseSettings):
     # URLs del frontend React autorizadas para peticiones cross-origin (CORS)
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    # Datos opcionales para script inicial de Super Admin
+    SUPER_ADMIN_FULL_NAME: str | None = None
+    SUPER_ADMIN_EMAIL: str | None = None
+    SUPER_ADMIN_PASSWORD: str | None = None
+    SUPER_ADMIN_PHONE: str | None = None
+    SUPER_ADMIN_ADDRESS: str | None = None
+    
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

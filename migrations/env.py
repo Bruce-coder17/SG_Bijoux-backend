@@ -1,13 +1,14 @@
 """Configuración de entorno para migraciones de Alembic en SG Bijoux."""
 
 from logging.config import fileConfig
+
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.core.config import settings
 from app.infrastructure.database.base import Base
 
-# Modelos ORM detectados por Alembic
+# Importa aquí los modelos ORM de los módulos para que Alembic los detecte
 from app.models.m1_auth_users.user import Persona, Rol, Usuario  # noqa: F401
 from app.models.m1_auth_users.user_session import UserSession  # noqa: F401
 from app.models.m2_catalogo.category import Category  # noqa: F401
@@ -32,13 +33,6 @@ config.set_main_option(
 target_metadata = Base.metadata
 
 
-def include_object(object, name, type_, reflected, compare_to):
-    """Evita que Alembic intente borrar tablas de módulos aún no modelados en ORM."""
-    if type_ == "table" and reflected and compare_to is None:
-        return False
-    return True
-
-
 def run_migrations_offline() -> None:
     """Ejecuta migraciones en modo offline generando SQL."""
     context.configure(
@@ -47,7 +41,6 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
-        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -67,7 +60,6 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
-            include_object=include_object,
         )
 
         with context.begin_transaction():
