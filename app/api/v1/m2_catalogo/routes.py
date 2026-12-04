@@ -1,10 +1,11 @@
 """Endpoints del Módulo 2: Productos y Categorías (E-011 a E-019)."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.infrastructure.database.session import get_db
+from app.models.m1_auth_users.user import Persona
 from app.schemas.m2_catalogo.catalog_filter import (
     CatalogFilterCreate,
     CatalogFilterResponse,
@@ -20,11 +21,13 @@ from app.schemas.m2_catalogo.product import (
     ProductUpdate,
 )
 from app.services.m2_catalogo.catalog_filter_service import (
+    CatalogFilterNotFoundError,
     CatalogFilterService,
     CatalogFilterServiceError,
 )
 from app.services.m2_catalogo.category_service import (
     CategoryDuplicateError,
+    CategoryInUseError,
     CategoryNotFoundError,
     CategoryService,
 )
@@ -37,29 +40,20 @@ from app.services.m2_catalogo.product_service import (
 
 router = APIRouter(tags=["Módulo 2 - Productos y Categorías"])
 
-ALLOWED_CATEGORY_ROLES = {"SUPER_ADMIN", "ADMIN"}
-ALLOWED_PRODUCT_ROLES = {
-    "SUPER_ADMIN",
-    "ADMIN",
-    "WORKER",
-    "TRABAJADOR",
-    "STAFF",
-    "VENDEDOR",
-}
+ALLOWED_CATEGORY_ROLES = {"SUPER_ADMIN", "ADMIN", "ADMINISTRADOR"}
+ALLOWED_PRODUCT_ROLES = {"SUPER_ADMIN", "ADMIN", "ADMINISTRADOR", "VENDEDOR"}
 
 
-def _extract_role_name(current_user) -> str:
-    raw_role = (
-        current_user.get("role")
-        if isinstance(current_user, dict)
-        else getattr(current_user, "role", None)
-    )
-    role_value = raw_role.value if hasattr(raw_role, "value") else str(raw_role or "")
-    return role_value.upper()
+def _get_role_name(current_user: Persona) -> str:
+    if current_user.rol and current_user.rol.nombre_rol:
+        return current_user.rol.nombre_rol.strip().upper()
+    return ""
 
 
-def _require_category_manager(current_user=Depends(get_current_user)):
-    if _extract_role_name(current_user) not in ALLOWED_CATEGORY_ROLES:
+def _require_category_manager(
+    current_user: Persona = Depends(get_current_user),
+) -> Persona:
+    if _get_role_name(current_user) not in ALLOWED_CATEGORY_ROLES:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No tienes permisos para administrar categorias.",
@@ -67,8 +61,10 @@ def _require_category_manager(current_user=Depends(get_current_user)):
     return current_user
 
 
-def _require_product_manager(current_user=Depends(get_current_user)):
-    if _extract_role_name(current_user) not in ALLOWED_PRODUCT_ROLES:
+def _require_product_manager(
+    current_user: Persona = Depends(get_current_user),
+) -> Persona:
+    if _get_role_name(current_user) not in ALLOWED_PRODUCT_ROLES:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No tienes permisos para gestionar productos.",
@@ -76,7 +72,6 @@ def _require_product_manager(current_user=Depends(get_current_user)):
     return current_user
 
 
-# ==========================================================================================================================#
 @router.get(
     "/api/v1/categorias",
     response_model=list[CategoryResponse],
@@ -100,7 +95,6 @@ def list_categories(
     )
 
 
-# ==========================================================================================================================#
 @router.post(
     "/api/v1/categorias",
     response_model=CategoryResponse,
@@ -110,7 +104,7 @@ def list_categories(
 def create_category(
     data: CategoryCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(_require_category_manager),
+    current_user: Persona = Depends(_require_category_manager),
 ):
     """SYS-FR-008 | Administrador | Registrar nueva categoria validando nombre unico."""
     _ = current_user
@@ -123,20 +117,19 @@ def create_category(
         ) from exc
 
 
-# ==========================================================================================================================#
 @router.patch(
     "/api/v1/categorias/{id}",
     response_model=CategoryResponse,
     status_code=status.HTTP_200_OK,
-    summary="E-013 Editar categoria",
+    summary="E-013 Editar o desactivar categoria",
 )
 def update_category(
     id: int,
     data: CategoryUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(_require_category_manager),
+    current_user: Persona = Depends(_require_category_manager),
 ):
-    """SYS-FR-009 | Administrador | Actualizar nombre o descripcion de una categoria."""
+    """SYS-FR-009; SYS-FR-011 | Administrador | Actualizar o desactivar una categoria."""
     _ = current_user
     try:
         return CategoryService.update_category(db=db, category_id=id, data=data)
@@ -145,24 +138,23 @@ def update_category(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except CategoryDuplicateError as exc:
+    except (CategoryDuplicateError, CategoryInUseError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
 
 
-# ==========================================================================================================================#
 @router.patch(
     "/api/v1/categorias/{id}/desactivar",
     response_model=CategoryResponse,
     status_code=status.HTTP_200_OK,
-    summary="Desactivar categoria",
+    summary="E-013 Desactivar categoria",
 )
 def deactivate_category(
     id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(_require_category_manager),
+    current_user: Persona = Depends(_require_category_manager),
 ):
     """SYS-FR-011 | Administrador | Desactivar logicamente una categoria."""
     _ = current_user
@@ -173,37 +165,42 @@ def deactivate_category(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
+    except CategoryInUseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
 
-# ==========================================================================================================================#
 @router.get(
     "/api/v1/productos",
     response_model=list[ProductResponse],
     status_code=status.HTTP_200_OK,
-    summary="E-014 Consultar catálogo de productos",
+    summary="E-014 Consultar catalogo de productos",
 )
 def list_products(
     q: str | None = Query(default=None),
     categoria: str | None = Query(default=None),
     precioMax: float | None = Query(default=None, gt=0),
     disponible: bool | None = Query(default=None),
+    incluir_inactivos: bool = Query(default=False),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
-    """SYS-FR-012; SYS-FR-036 | Público / Cliente; Vendedor; Administrador | Catálogo con búsqueda y filtros."""
+    """SYS-FR-012; SYS-FR-036 | Publico / Cliente; Vendedor; Administrador | Catalogo con busqueda y filtros."""
     return ProductService.list_products(
         db=db,
         q=q,
         categoria=categoria,
         precio_max=precioMax,
         disponible=disponible,
+        incluir_inactivos=incluir_inactivos,
         skip=skip,
         limit=limit,
     )
 
 
-# ==========================================================================================================================#
 @router.get(
     "/api/v1/productos/{id}",
     response_model=ProductResponse,
@@ -212,11 +209,14 @@ def list_products(
 )
 def get_product_detail(
     id: int,
+    incluir_inactivos: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
-    """SYS-FR-012 | Público / Cliente; Vendedor; Administrador | Consultar detalle de un producto."""
+    """SYS-FR-012 | Publico / Cliente; Vendedor; Administrador | Consultar detalle de un producto."""
     try:
-        return ProductService.get_product_by_id(db=db, product_id=id)
+        return ProductService.get_product_by_id(
+            db=db, product_id=id, incluir_inactivos=incluir_inactivos
+        )
     except ProductNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -224,7 +224,6 @@ def get_product_detail(
         ) from exc
 
 
-# ==========================================================================================================================#
 @router.post(
     "/api/v1/productos",
     response_model=ProductResponse,
@@ -234,9 +233,9 @@ def get_product_detail(
 def create_product(
     data: ProductCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(_require_product_manager),
+    current_user: Persona = Depends(_require_product_manager),
 ):
-    """SYS-FR-005 | Administrador / Trabajador | Registrar accesorio de mostacilla con código único y precio > 0."""
+    """SYS-FR-005 | Administrador / Vendedor | Registrar accesorio de mostacilla con codigo unico y precio > 0."""
     _ = current_user
     try:
         return ProductService.create_product(db=db, data=data)
@@ -252,7 +251,6 @@ def create_product(
         ) from exc
 
 
-# ==========================================================================================================================#
 @router.patch(
     "/api/v1/productos/{id}",
     response_model=ProductResponse,
@@ -263,9 +261,9 @@ def update_product(
     id: int,
     data: ProductUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(_require_product_manager),
+    current_user: Persona = Depends(_require_product_manager),
 ):
-    """SYS-FR-006; SYS-FR-007 | Administrador / Trabajador | Actualizar datos o suspender lógicamente un producto."""
+    """SYS-FR-006; SYS-FR-007 | Administrador / Vendedor | Actualizar datos o suspender logicamente un producto."""
     _ = current_user
     try:
         return ProductService.update_product(db=db, product_id=id, data=data)
@@ -286,37 +284,40 @@ def update_product(
         ) from exc
 
 
-# ==========================================================================================================================#
 @router.get(
     "/api/v1/filtros",
     response_model=list[CatalogFilterResponse],
     status_code=status.HTTP_200_OK,
-    summary="E-018 Consultar filtros del catálogo",
+    summary="E-018 Consultar filtros del catalogo",
 )
 def list_catalog_filters(
     only_active: bool = Query(default=True),
     db: Session = Depends(get_db),
 ):
-    """SYS-FR-036 | Público / Cliente; Administrador | Consultar criterios y opciones de filtrado."""
+    """SYS-FR-036 | Publico / Cliente; Administrador | Consultar criterios y opciones de filtrado."""
     return CatalogFilterService.list_filters(db=db, only_active=only_active)
 
 
-# ==========================================================================================================================#
 @router.post(
     "/api/v1/filtros",
     response_model=CatalogFilterResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="E-019 Administrar filtros del catálogo",
+    summary="E-019 Administrar filtros del catalogo",
 )
 def manage_catalog_filters(
     data: CatalogFilterCreate,
+    response: Response,
     db: Session = Depends(get_db),
-    current_user=Depends(_require_category_manager),
+    current_user: Persona = Depends(_require_category_manager),
 ):
-    """SYS-FR-036 | Administrador | Administrar configuración de filtros del catálogo."""
+    """SYS-FR-036 | Administrador | Crear o actualizar criterios de filtrado del catalogo."""
     _ = current_user
     try:
-        return CatalogFilterService.upsert_filter(db=db, data=data)
+        catalog_filter, created = CatalogFilterService.upsert_filter(db=db, data=data)
+        response.status_code = (
+            status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        )
+        return catalog_filter
     except CatalogFilterServiceError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -324,4 +325,23 @@ def manage_catalog_filters(
         ) from exc
 
 
-# ==========================================================================================================================#
+@router.delete(
+    "/api/v1/filtros/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="E-019 Eliminar filtro del catalogo",
+)
+def delete_catalog_filter(
+    id: int,
+    db: Session = Depends(get_db),
+    current_user: Persona = Depends(_require_category_manager),
+):
+    """SYS-FR-036 | Administrador | Eliminar criterio de filtrado del catalogo."""
+    _ = current_user
+    try:
+        CatalogFilterService.delete_filter(db=db, filter_id=id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    except CatalogFilterNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc

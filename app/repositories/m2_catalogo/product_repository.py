@@ -1,6 +1,6 @@
 from decimal import Decimal
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.m2_catalogo.category import Category
 from app.models.m2_catalogo.product import Product
@@ -9,7 +9,11 @@ from app.models.m2_catalogo.product import Product
 class ProductRepository:
     @staticmethod
     def get_by_id(db: Session, product_id: int) -> Product | None:
-        return db.scalar(select(Product).where(Product.id == product_id))
+        return db.scalar(
+            select(Product)
+            .options(joinedload(Product.category))
+            .where(Product.id == product_id)
+        )
 
     @staticmethod
     def get_by_sku(db: Session, sku: str) -> Product | None:
@@ -23,10 +27,14 @@ class ProductRepository:
         categoria: str | None = None,
         precio_max: Decimal | float | None = None,
         disponible: bool | None = None,
+        incluir_inactivos: bool = False,
         skip: int = 0,
         limit: int = 50,
     ) -> list[Product]:
-        query = select(Product)
+        query = select(Product).options(joinedload(Product.category))
+
+        if not incluir_inactivos:
+            query = query.where(Product.is_active.is_(True))
 
         if categoria and categoria.strip():
             raw_cat = categoria.strip()
@@ -43,6 +51,8 @@ class ProductRepository:
                 or_(
                     func.lower(Product.name).like(pattern),
                     func.lower(Product.sku).like(pattern),
+                    func.lower(Product.color).like(pattern),
+                    func.lower(Product.line).like(pattern),
                 )
             )
 
@@ -58,17 +68,17 @@ class ProductRepository:
                 )
 
         query = query.order_by(Product.id.desc()).offset(skip).limit(limit)
-        return list(db.scalars(query).all())
+        return list(db.scalars(query).unique().all())
 
     @staticmethod
     def create(db: Session, product: Product) -> Product:
         db.add(product)
         db.commit()
         db.refresh(product)
-        return product
+        return ProductRepository.get_by_id(db, product.id) or product
 
     @staticmethod
     def save(db: Session, product: Product) -> Product:
         db.commit()
         db.refresh(product)
-        return product
+        return ProductRepository.get_by_id(db, product.id) or product

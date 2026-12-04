@@ -1,21 +1,26 @@
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.models.m2_catalogo.category import Category
 from app.repositories.m2_catalogo.category_repository import CategoryRepository
 from app.schemas.m2_catalogo.category import CategoryCreate, CategoryUpdate
 
 
-class CategoryServiceError(Exception):
+class CategoryServiceError(AppError):
     """Error base de reglas de negocio en categorias."""
 
 
-class CategoryNotFoundError(CategoryServiceError):
+class CategoryNotFoundError(NotFoundError, CategoryServiceError):
     """Error cuando la categoria solicitada no existe."""
 
 
-class CategoryDuplicateError(CategoryServiceError):
+class CategoryDuplicateError(ConflictError, CategoryServiceError):
     """Error cuando ya existe una categoria con el mismo nombre."""
+
+
+class CategoryInUseError(ConflictError, CategoryServiceError):
+    """Error cuando se intenta desactivar una categoria con productos activos."""
 
 
 class CategoryService:
@@ -41,6 +46,14 @@ class CategoryService:
             raise
 
     @staticmethod
+    def _ensure_can_deactivate(db: Session, category_id: int) -> None:
+        active_count = CategoryRepository.count_active_products(db, category_id)
+        if active_count > 0:
+            raise CategoryInUseError(
+                f"No se puede desactivar la categoria porque tiene {active_count} producto(s) activo(s) asociado(s). Reasignelos primero."
+            )
+
+    @staticmethod
     def update_category(
         db: Session, category_id: int, data: CategoryUpdate
     ) -> Category:
@@ -55,6 +68,9 @@ class CategoryService:
                 raise CategoryDuplicateError(
                     "Ya existe otra categoria con ese nombre."
                 )
+
+        if changes.get("is_active") is False and category.is_active:
+            CategoryService._ensure_can_deactivate(db, category.id)
 
         for field, value in changes.items():
             setattr(category, field, value)
@@ -95,6 +111,7 @@ class CategoryService:
         if category.is_active is False:
             return category
 
+        CategoryService._ensure_can_deactivate(db, category.id)
         category.is_active = False
         try:
             return CategoryRepository.save(db, category)

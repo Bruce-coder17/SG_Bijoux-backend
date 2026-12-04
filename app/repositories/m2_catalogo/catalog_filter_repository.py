@@ -6,6 +6,10 @@ from app.models.m2_catalogo.catalog_filter import CatalogFilter
 
 class CatalogFilterRepository:
     @staticmethod
+    def get_by_id(db: Session, filter_id: int) -> CatalogFilter | None:
+        return db.scalar(select(CatalogFilter).where(CatalogFilter.id == filter_id))
+
+    @staticmethod
     def get_by_key(db: Session, key: str) -> CatalogFilter | None:
         normalized = key.strip().lower()
         return db.scalar(
@@ -34,3 +38,8 @@ class CatalogFilterRepository:
         db.commit()
         db.refresh(catalog_filter)
         return catalog_filter
+
+    @staticmethod
+    def delete(db: Session, catalog_filter: CatalogFilter) -> None:
+        db.delete(catalog_filter)
+        db.commit()
