@@ -9,6 +9,7 @@ from app.models.m1_auth_users.user import Persona, Usuario
 from app.schemas.m5_postventa.compras import CompraHistorialResponse
 from app.schemas.m5_postventa.postventa import (
     DevolucionCreateRequest,
+    DevolucionGestionarRequest,
     DevolucionResponse,
     PqrsCreateRequest,
     PqrsGestionarRequest,
@@ -21,9 +22,12 @@ from app.services.m5_postventa.compras_service import (
 from app.services.m5_postventa.postventa_service import (
     CompraOProductoNoEncontradoError,
     DevolucionNoElegibleError,
+    DevolucionNoEncontradaError,
+    DevolucionYaGestionadaError,
     PedidoNoEncontradoError,
     PqrsBloqueadaError,
     PqrsNoEncontradaError,
+    gestionar_devolucion,
     gestionar_pqrs,
     listar_devoluciones_por_rol,
     listar_pqrs_por_rol,
@@ -221,4 +225,37 @@ def get_devoluciones(
         rol=rol_codigo,
         user_id=persona.id_persona,
     )
-    return [DevolucionResponse.model_validate(item) for item in registros]  
+    return [DevolucionResponse.model_validate(item) for item in registros]
+
+
+@router.patch(
+    "/api/v1/devoluciones/{devolucion_id}",
+    response_model=DevolucionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="E-042 Gestionar devolución (aprobar o rechazar)",
+)
+def patch_devolucion(
+    devolucion_id: int,
+    payload: DevolucionGestionarRequest,
+    current_auth: tuple[Usuario, Persona, str, str] = Depends(require_roles("VENDEDOR")),
+    db: Session = Depends(get_db),
+) -> DevolucionResponse:
+    """SYS-FR-032 | Vendedor | Registra aprobación o rechazo definitivo con observaciones."""
+    try:
+        actualizada = gestionar_devolucion(
+            db=db,
+            devolucion_id=devolucion_id,
+            decision=payload.decision,
+            observaciones=payload.observaciones,
+        )
+        return DevolucionResponse.model_validate(actualizada)
+    except DevolucionNoEncontradaError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except DevolucionYaGestionadaError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc

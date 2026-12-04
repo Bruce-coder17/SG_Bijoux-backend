@@ -89,3 +89,20 @@ class DevolucionResponse(BaseModel):
     estado: str
     observaciones_vendedor: str | None = None
     created_at: datetime
+
+DecisionDevolucion = Literal["APROBADA", "RECHAZADA"]
+
+
+class DevolucionGestionarRequest(BaseModel):
+    """Decisión final y justificación obligatoria del vendedor (SYS-FR-032)."""
+
+    decision: DecisionDevolucion
+    observaciones: str = Field(min_length=3, max_length=3000)
+
+    @field_validator("observaciones")
+    @classmethod
+    def validar_observaciones_no_vacias(cls, value: str) -> str:
+        limpia = value.strip()
+        if not limpia:
+            raise ValueError("Las observaciones son obligatorias.")
+        return limpia
