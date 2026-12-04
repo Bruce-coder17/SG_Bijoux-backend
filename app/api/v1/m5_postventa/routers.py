@@ -8,6 +8,8 @@ from app.infrastructure.database.session import get_db
 from app.models.m1_auth_users.user import Persona, Usuario
 from app.schemas.m5_postventa.compras import CompraHistorialResponse
 from app.schemas.m5_postventa.postventa import (
+    DevolucionCreateRequest,
+    DevolucionResponse,
     PqrsCreateRequest,
     PqrsGestionarRequest,
     PqrsResponse,
@@ -17,12 +19,16 @@ from app.services.m5_postventa.compras_service import (
     consultar_mis_compras,
 )
 from app.services.m5_postventa.postventa_service import (
+    CompraOProductoNoEncontradoError,
+    DevolucionNoElegibleError,
     PedidoNoEncontradoError,
     PqrsBloqueadaError,
     PqrsNoEncontradaError,
     gestionar_pqrs,
+    listar_devoluciones_por_rol,
     listar_pqrs_por_rol,
     registrar_pqrs,
+    solicitar_devolucion,
 )
 
 router = APIRouter(tags=["Módulo 5 - Comprobantes y Postventa"])
@@ -158,3 +164,61 @@ def patch_pqrs(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+
+
+@router.post(
+    "/api/v1/devoluciones",
+    response_model=DevolucionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="E-040 Solicitar devolución",
+)
+def crear_devolucion(
+    payload: DevolucionCreateRequest,
+    current_auth: tuple[Usuario, Persona, str, str] = Depends(require_roles("CLIENTE")),
+    db: Session = Depends(get_db),
+) -> DevolucionResponse:
+    """SYS-FR-031 | Cliente | Inicia una solicitud de devolución sobre una compra elegible."""
+    _, persona, _, _ = current_auth
+    try:
+        creada = solicitar_devolucion(
+            db=db,
+            cliente_id=persona.id_persona,
+            order_id=payload.order_id,
+            product_id=payload.product_id,
+            cantidad=payload.cantidad,
+            motivo=payload.motivo,
+            evidencia_url=payload.evidencia_url,
+        )
+        return DevolucionResponse.model_validate(creada)
+    except CompraOProductoNoEncontradoError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except DevolucionNoElegibleError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get(
+    "/api/v1/devoluciones",
+    response_model=list[DevolucionResponse],
+    status_code=status.HTTP_200_OK,
+    summary="E-041 Consultar solicitudes de devolución según rol",
+)
+def get_devoluciones(
+    current_auth: tuple[Usuario, Persona, str, str] = Depends(
+        require_roles("CLIENTE", "VENDEDOR")
+    ),
+    db: Session = Depends(get_db),
+) -> list[DevolucionResponse]:
+    """SYS-FR-031; SYS-FR-032 | Cliente / Vendedor | Lista devoluciones según el rol."""
+    _, persona, rol_codigo, _ = current_auth
+    registros = listar_devoluciones_por_rol(
+        db=db,
+        rol=rol_codigo,
+        user_id=persona.id_persona,
+    )
+    return [DevolucionResponse.model_validate(item) for item in registros]  

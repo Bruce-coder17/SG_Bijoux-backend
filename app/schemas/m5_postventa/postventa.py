@@ -54,3 +54,38 @@ class PqrsResponse(BaseModel):
     estado: str
     respuesta: str | None = None
     created_at: datetime
+
+class DevolucionCreateRequest(BaseModel):
+    """Datos para registrar una solicitud de devolución (SYS-FR-031)."""
+
+    order_id: int = Field(gt=0)
+    product_id: int = Field(gt=0)
+    cantidad: int = Field(gt=0)
+    motivo: str = Field(min_length=5, max_length=3000)
+    evidencia_url: str = Field(min_length=5, max_length=500)
+
+    @field_validator("motivo", "evidencia_url")
+    @classmethod
+    def validar_campos_no_vacios(cls, value: str) -> str:
+        limpio = value.strip()
+        if not limpio:
+            raise ValueError("El campo no puede estar vacío.")
+        return limpio
+
+
+class DevolucionResponse(BaseModel):
+    """Respuesta devuelta al registrar o consultar una devolución."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    codigo: str
+    cliente_id: int
+    order_id: int
+    product_id: int
+    cantidad: int
+    motivo: str
+    evidencia_url: str
+    estado: str
+    observaciones_vendedor: str | None = None
+    created_at: datetime

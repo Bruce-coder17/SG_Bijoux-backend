@@ -14,8 +14,8 @@ class Comprobante(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     numero_comprobante: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
-    venta_id: Mapped[int] = mapped_column(Integer, ForeignKey("ventas.id"), nullable=False)
-    cliente_id: Mapped[int] = mapped_column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    venta_id: Mapped[int] = mapped_column(Integer, ForeignKey("orders.id"), nullable=False)
+    cliente_id: Mapped[int] = mapped_column(Integer, ForeignKey("personas.id_persona"), nullable=False)
     total_pagado: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     metodo_pago: Mapped[str] = mapped_column(String(50), nullable=False)
     estado: Mapped[str] = mapped_column(String(30), nullable=False, default="emitido")
