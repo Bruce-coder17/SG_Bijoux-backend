@@ -1,0 +1,40 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+TipoPqrs = Literal["PETICION", "QUEJA", "RECLAMO", "SUGERENCIA"]
+
+
+class PqrsCreateRequest(BaseModel):
+    """Datos requeridos para registrar una nueva PQRS (SYS-FR-029)."""
+
+    tipo: TipoPqrs
+    asunto: str = Field(min_length=3, max_length=140)
+    descripcion: str = Field(min_length=5, max_length=3000)
+    order_id: int | None = Field(default=None, gt=0)
+
+    @field_validator("asunto", "descripcion")
+    @classmethod
+    def validar_texto_no_vacio(cls, value: str) -> str:
+        limpio = value.strip()
+        if not limpio:
+            raise ValueError("El campo no puede estar vacío.")
+        return limpio
+
+
+class PqrsResponse(BaseModel):
+    """Respuesta devuelta al registrar o consultar una PQRS."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    codigo: str
+    cliente_id: int
+    order_id: int | None = None
+    tipo: str
+    asunto: str
+    descripcion: str
+    estado: str
+    respuesta: str | None = None
+    created_at: datetime
