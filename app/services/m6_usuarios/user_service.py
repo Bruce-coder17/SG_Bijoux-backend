@@ -1,15 +1,19 @@
-# Servicio de reglas de negocio para gestión de usuarios en SG Bijoux[cite: 8]
+# Servicio de reglas de negocio para gestión de usuarios en SG Bijoux
 from datetime import datetime, timezone
 from typing import Any, Optional
 from sqlalchemy import update, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from datetime import datetime, timedelta, timezone
+import uuid
+
 from app.core.security import hash_password
 from app.models.m1_auth_users.user import Persona, Rol, Usuario
 from app.models.m1_auth_users.user_session import UserSession
 from app.repositories.m6_usuarios.user_repository import UserRepository
 from app.schemas.m6_usuarios.user import UserCreate, UserStatusUpdate, UserUpdate
+
 
 def _utc_now_naive() -> datetime:
     """Retorna fecha y hora actual en UTC sin tzinfo para columnas DATETIME de MySQL."""
@@ -44,7 +48,6 @@ class UserService:
     @staticmethod
     def _has_active_session(db: Session, persona_id: int) -> bool:
         """Verifica si la persona tiene al menos una sesión activa en user_sessions."""
-        # Consulta directa del primer ID de sesión activa para la persona
         stmt = (
             select(UserSession.id)
             .where(
@@ -82,23 +85,29 @@ class UserService:
         email = str(data.per_correo).strip().lower()
         username = data.user_name.strip()
 
-        # Evita duplicados por correo o nombre de usuario[cite: 1, 9]
+        # Evita duplicados por correo electrónico o nombre de usuario
         if UserRepository.get_persona_by_email(db, email):
             raise UserAlreadyExistsError("Ya existe un usuario registrado con ese correo.")
         if UserRepository.get_usuario_by_username(db, username):
             raise UserAlreadyExistsError("Ya existe un usuario con ese nombre de usuario.")
 
-        # Valida rol existente y prohíbe crear otro SUPER_ADMIN[cite: 1, 4, 5]
-        rol = UserRepository.get_rol_by_name(db, data.role_name)
-        if rol is None:
-            raise UserServiceError(f"El rol '{data.role_name}' no existe en la base de datos.")
-        if (rol.nombre_rol or "").upper() == "SUPER_ADMIN":
+        # Normaliza el rol y bloquea creación de SUPER_ADMIN desde este módulo
+        normalized_role = data.role_name.strip().upper()
+        if normalized_role == "SUPER_ADMIN":
             raise UserServiceError("El SUPER_ADMIN no se puede crear desde este módulo.")
 
-        # Hashea contraseña con Argon2 y garantiza formato bytes para VARBINARY(255)[cite: 1, 2, 9]
+        # Obtiene el rol en BD; si aún no está registrado, lo crea automáticamente
+        rol = UserRepository.get_rol_by_name(db, normalized_role)
+        if rol is None:
+            rol = Rol(nombre_rol=normalized_role)
+            db.add(rol)
+            db.flush()
+
+        # Hashea la contraseña con Argon2 y la convierte a bytes para columna VARBINARY(255)
         hashed = hash_password(data.password)
         password_bytes = hashed.encode("utf-8") if isinstance(hashed, str) else hashed
 
+        # Crea primero el registro en personas para obtener id_persona
         persona = Persona(
             per_nombre=data.per_nombre.strip(),
             per_apellido=data.per_apellido.strip(),
@@ -110,8 +119,9 @@ class UserService:
 
         try:
             db.add(persona)
-            db.flush()  # Obtiene persona.id_persona antes de insertar en usuario[cite: 9, 10]
+            db.flush()
 
+            # Crea el registro en usuario vinculado por llave foránea Personas_id_persona
             usuario = Usuario(
                 Personas_id_persona=persona.id_persona,
                 user_name=username,
@@ -183,7 +193,7 @@ class UserService:
 
         changes = data.model_dump(exclude_unset=True)
 
-        # Valida correo único si se actualiza[cite: 1, 13]
+        # Valida correo único si se actualiza
         if "per_correo" in changes and changes["per_correo"] is not None:
             email = str(changes["per_correo"]).strip().lower()
             existing = UserRepository.get_persona_by_email(db, email)
@@ -201,6 +211,19 @@ class UserService:
             ):
                 raise UserAlreadyExistsError("Ese nombre de usuario ya está en uso.")
             usuario.user_name = username
+
+        # Actualiza el rol si se envía un rol válido distinto de SUPER_ADMIN
+        if "role_name" in changes and changes["role_name"] is not None:
+            nuevo_rol_nombre = str(changes["role_name"]).strip().upper()
+            if nuevo_rol_nombre == "SUPER_ADMIN":
+                raise UserServiceError("No se puede asignar el rol SUPER_ADMIN.")
+            nuevo_rol = UserRepository.get_rol_by_name(db, nuevo_rol_nombre)
+            if nuevo_rol is None:
+                nuevo_rol = Rol(nombre_rol=nuevo_rol_nombre)
+                db.add(nuevo_rol)
+                db.flush()
+            persona.ROL_id_rol = nuevo_rol.id_rol
+            rol = nuevo_rol
 
         # Actualiza campos de texto y bytes cifrados en persona
         if "per_nombre" in changes and changes["per_nombre"] is not None:
@@ -233,7 +256,7 @@ class UserService:
         is_active: bool,
         current_user_id: int,
     ) -> dict[str, Any]:
-        """Controla el estado de sesión del usuario y revoca sesiones al desactivar."""
+        """Activa o desactiva el acceso del usuario y revoca sesiones al suspender."""
         usuario = UserRepository.get_usuario_by_id(db, user_id)
         if usuario is None:
             raise UserNotFoundError("No se encontró el usuario solicitado.")
@@ -249,9 +272,10 @@ class UserService:
         if usuario.Personas_id_persona == current_user_id and not is_active:
             raise UserServiceError("No puedes desactivar tu propia cuenta.")
 
-        # Al desactivar, revoca todas las sesiones activas en user_sessions[cite: 21]
+        now = _utc_now_naive()
+
         if not is_active:
-            now = _utc_now_naive()
+            # Al suspender, revoca todas las sesiones activas en user_sessions
             db.execute(
                 update(UserSession)
                 .where(
@@ -264,7 +288,31 @@ class UserService:
                     last_activity_at=now,
                 )
             )
-
+        else:
+            # Al activar, si no tiene sesión activa, reactiva la última o crea una con jti y expires_at
+            if not UserService._has_active_session(db, persona.id_persona):
+                ultima_sesion = db.scalar(
+                    select(UserSession)
+                    .where(UserSession.user_id == persona.id_persona)
+                    .order_by(UserSession.id.desc())
+                    .limit(1)
+                )
+                if ultima_sesion is not None:
+                    ultima_sesion.is_active = True
+                    ultima_sesion.revoked_at = None
+                    ultima_sesion.last_activity_at = now
+                    if ultima_sesion.expires_at is None or ultima_sesion.expires_at <= now:
+                        ultima_sesion.expires_at = now + timedelta(days=7)
+                else:
+                    sesion_activa = UserSession(
+                        user_id=persona.id_persona,
+                        jti=str(uuid.uuid4()),
+                        is_active=True,
+                        created_at=now,
+                        last_activity_at=now,
+                        expires_at=now + timedelta(days=7),
+                    )
+                    db.add(sesion_activa)
         try:
             db.commit()
             db.refresh(usuario)
