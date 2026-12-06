@@ -1,7 +1,11 @@
 """Endpoints del Módulo 3: Inventario y Carrito (E-020 a E-027)."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from app.models.m2_catalogo.category import Category
+from app.models.m2_catalogo.product import Product
 
 from app.api.dependencies import get_current_user
 from app.infrastructure.database.session import get_db
@@ -205,3 +209,75 @@ def get_order_shipping(
         )
     except Exception as exc:
         _raise_http_error(exc)
+
+ALLOWED_ADMIN_ROLES = {"SUPER_ADMIN", "ADMIN", "ADMINISTRADOR"}
+
+
+@router.delete(
+    "/api/v1/inventario/productos/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar producto desde Módulo 3",
+)
+def delete_inventory_product(
+    id: int,
+    db: Session = Depends(get_db),
+    current_user: Persona = Depends(get_current_user),
+):
+    if _get_role_name(current_user) not in ALLOWED_ADMIN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permisos para eliminar productos.",
+        )
+
+    producto = db.get(Product, id)
+    if not producto:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Producto no encontrado.",
+        )
+
+    try:
+        db.delete(producto)
+        db.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se puede eliminar porque el producto tiene pedidos o carritos asociados. Márcalo como No disponible.",
+        ) from exc
+
+
+@router.delete(
+    "/api/v1/inventario/categorias/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar categoría desde Módulo 3",
+)
+def delete_inventory_category(
+    id: int,
+    db: Session = Depends(get_db),
+    current_user: Persona = Depends(get_current_user),
+):
+    if _get_role_name(current_user) not in ALLOWED_ADMIN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permisos para eliminar categorías.",
+        )
+
+    categoria = db.get(Category, id)
+    if not categoria:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Categoría no encontrada.",
+        )
+
+    try:
+        db.delete(categoria)
+        db.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se puede eliminar la categoría porque tiene productos asociados.",
+        ) from exc
