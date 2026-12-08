@@ -20,6 +20,7 @@ from app.models.m3_inv_carrito.cart_order import (  # noqa: F401
     OrderShipping,
 )
 from app.models.m5_postventa.postventa import Devolucion, Pqrs  # noqa: F401
+from app.models.m5_postventa.empresa import EmpresaConfig  # noqa: F401
 
 config = context.config
 
