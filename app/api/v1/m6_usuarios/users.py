@@ -15,6 +15,8 @@ from app.services.m6_usuarios.user_service import (
     UserServiceError,
 )
 
+from pydantic import BaseModel, EmailStr, Field
+
 # Router de gestión de usuarios expuesto bajo /api/v1/users
 router = APIRouter(
     prefix="/api/v1/users",
@@ -160,6 +162,70 @@ def change_user_status(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
+        ) from exc
+    except UserServiceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+
+class ProfileUpdateRequest(BaseModel):
+    per_nombre: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    per_apellido: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    per_correo: Optional[EmailStr] = None
+    per_telefono: Optional[str] = Field(default=None, min_length=5, max_length=60)
+    per_direccion: Optional[str] = Field(default=None, min_length=3, max_length=60)
+    current_password: Optional[str] = Field(default=None, min_length=1)
+    new_password: Optional[str] = Field(default=None, min_length=6, max_length=128)
+
+
+@router.get("/me", response_model=UserResponse)
+def get_my_profile(
+    db: Session = Depends(get_db),
+    current_user: Persona = Depends(get_current_user),
+):
+    """SYS-FR-004 | Consulta el perfil del usuario autenticado."""
+    try:
+        return UserService.get_user(db, current_user.id_persona)
+    except UserNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_my_profile(
+    payload: ProfileUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: Persona = Depends(get_current_user),
+):
+    """SYS-FR-004 | Actualiza datos propios; exige contraseña actual si cambia clave."""
+    if payload.new_password and not payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Debes ingresar tu contraseña actual para cambiarla.",
+        )
+
+    try:
+        # Reutiliza tu lógica de actualización pasando solo campos permitidos
+        # (nunca ROL_id_rol) y validando current_password en tu servicio/auth.
+        data_dict = payload.model_dump(
+            exclude={"current_password", "new_password"},
+            exclude_none=True,
+        )
+        return UserService.update_own_profile(
+            db=db,
+            user_id=current_user.id_persona,
+            data=data_dict,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+        )
+    except UserAlreadyExistsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="El correo ingresado ya está en uso.",
         ) from exc
     except UserServiceError as exc:
         raise HTTPException(
