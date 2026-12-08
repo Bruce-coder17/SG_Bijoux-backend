@@ -1,7 +1,10 @@
 """Punto de entrada principal de la API REST de SG Bijoux."""
 
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.api.health import router as health_router
 from app.api.v1.router import api_router
@@ -25,6 +28,11 @@ def create_application() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # Carpeta estática para imágenes subidas (ej. hero de inicio)
+    uploads_dir = Path("uploads")
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+    application.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 
     # Se incluye api_router sin prefix adicional porque cada endpoint ya inicia con /api/v1
     application.include_router(health_router)

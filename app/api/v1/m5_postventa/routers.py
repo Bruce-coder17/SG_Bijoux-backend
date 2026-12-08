@@ -40,7 +40,54 @@ from app.services.m5_postventa.reportes_service import (
     generar_reporte_ventas,
 )
 
+from app.api.dependencies import get_current_session_and_user
+from app.models.m1_auth_users.user_session import UserSession
+from app.schemas.m5_postventa.empresa import EmpresaOut, EmpresaUpdate
+from app.services.m5_postventa.empresa_service import EmpresaService
+
 router = APIRouter(tags=["Módulo 5 - Comprobantes y Postventa"])
+
+def _verificar_super_admin(
+    session_and_user: tuple[UserSession, object] = Depends(get_current_session_and_user),
+):
+    _, persona = session_and_user
+    rol_obj = getattr(persona, "rol", None)
+    nombre_rol = str(
+        getattr(rol_obj, "nombre_rol", None)
+        or getattr(rol_obj, "nombre", None)
+        or getattr(rol_obj, "name", None)
+        or ""
+    ).upper()
+
+    if nombre_rol != "SUPER_ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo SUPER_ADMIN puede editar la información institucional.",
+        )
+    return session_and_user
+
+
+@router.get(
+    "/api/v1/empresa",
+    response_model=EmpresaOut,
+    status_code=status.HTTP_200_OK,
+    summary="E-044 Consultar información institucional pública",
+)
+def get_empresa(db: Session = Depends(get_db)) -> EmpresaOut:
+    """SYS-FR-35 | Público | Devuelve Sobre nosotros y datos del footer."""
+    return EmpresaService(db).obtener_empresa()
+
+
+@router.patch(
+    "/api/v1/empresa",
+    response_model=EmpresaOut,
+    status_code=status.HTTP_200_OK,
+    summary="E-045 Actualizar información institucional",
+    dependencies=[Depends(_verificar_super_admin)],
+)
+def patch_empresa(payload: EmpresaUpdate, db: Session = Depends(get_db)) -> EmpresaOut:
+    """SYS-FR-35 | SUPER_ADMIN | Actualiza Sobre nosotros y datos del footer."""
+    return EmpresaService(db).actualizar_empresa(payload)
 
 
 def _validar_formato_fecha(fecha: str | None, nombre_campo: str) -> str | None:
