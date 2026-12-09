@@ -1,14 +1,36 @@
 """Endpoints del Módulo 4: Operaciones y Pagos (E-028 a E-035)."""
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from sqlalchemy.orm import Session
+
+from app.api.dependencies import require_roles
+from app.domain.enums import PaymentMethod, UserRole
+from app.infrastructure.database.session import get_db
+from app.models.m1_auth_users.user import Persona
+from app.schemas.m4_operaciones.payment import PaymentOut
+from app.services.m4_operaciones.payment_services import PaymentService
 
 router = APIRouter(tags=["Módulo 4 - Operaciones y Pagos"])
 
 
-@router.post("/api/v1/pagos", status_code=status.HTTP_201_CREATED, summary="E-028 Registrar soporte de pago")
-def create_payment() -> dict[str, str]:
+@router.post(
+    "/api/v1/pagos",
+    response_model=PaymentOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="E-028 Registrar soporte de pago",
+)
+async def create_payment(
+    order_id: int = Form(...),
+    method: PaymentMethod = Form(...),
+    reference: str = Form(..., min_length=3, max_length=255),
+    file: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+    current_user: Persona = Depends(require_roles(UserRole.CLIENTE.value)),
+):
     """SYS-FR-023; SYS-FR-024 | Cliente propietario | Seleccionar método de pago y registrar soporte."""
-    return {"endpoint": "E-028", "status": "pendiente_implementacion"}
+    return await PaymentService(db).create_payment(
+        order_id, method, reference, file, current_user
+    )
 
 
 @router.get("/api/v1/pagos", status_code=status.HTTP_200_OK, summary="E-029 Consultar pagos")
