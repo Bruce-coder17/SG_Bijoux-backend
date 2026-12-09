@@ -19,6 +19,14 @@ from app.models.m3_inv_carrito.cart_order import (  # noqa: F401
     OrderItem,
     OrderShipping,
 )
+from app.models.m3_inv_carrito.cart_order import (  # noqa: F401
+    CartItem,
+    Order,
+    OrderItem,
+    OrderShipping,
+)
+from app.models.m4_operaciones.payment import Payment  # noqa: F401
+from app.models.m5_postventa.postventa import Devolucion, Pqrs  # noqa: F401
 from app.models.m5_postventa.postventa import Devolucion, Pqrs  # noqa: F401
 from app.models.m5_postventa.empresa import EmpresaConfig  # noqa: F401
 
