@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -26,6 +28,7 @@ class CatalogFilterService:
             return filters
 
         categories = CategoryRepository.list_categories(db, is_active=True, limit=100)
+        now = datetime.now(timezone.utc)
         return [
             CatalogFilter(
                 id=0,
@@ -35,6 +38,8 @@ class CatalogFilterService:
                 options=[c.name for c in categories],
                 is_active=True,
                 sort_order=1,
+                created_at=now,
+                updated_at=now,
             ),
             CatalogFilter(
                 id=0,
@@ -44,15 +49,19 @@ class CatalogFilterService:
                 options={"min": 0, "step": 1000},
                 is_active=True,
                 sort_order=2,
+                created_at=now,
+                updated_at=now,
             ),
             CatalogFilter(
                 id=0,
                 key="disponible",
                 label="Disponibilidad",
                 filter_type="boolean",
-                options=[True, False],
+                options=["true", "false"],
                 is_active=True,
                 sort_order=3,
+                created_at=now,
+                updated_at=now,
             ),
         ]
 
